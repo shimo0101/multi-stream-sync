@@ -89,6 +89,7 @@ multi-stream-sync/
 │   ├── youtube-chat.js         YouTube Data API v3 チャットポーリング
 │   ├── twitch-chat.js          Twitch IRC over WebSocket クライアント
 │   ├── comment-overlay.js      Canvas コメントオーバーレイ
+│   ├── stamp-dictionary.js     スタンプ辞書（登録・照合・JSON書き出し/読み込み）
 │   └── storage.js              設定の永続化（localStorage / browser.storage.local）
 │
 ├── youtube-relay/
