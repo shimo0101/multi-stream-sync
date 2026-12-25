@@ -90,6 +90,7 @@ multi-stream-sync/
 │   ├── twitch-chat.js          Twitch IRC over WebSocket クライアント
 │   ├── comment-overlay.js      Canvas コメントオーバーレイ
 │   ├── stamp-dictionary.js     スタンプ辞書（登録・照合・JSON書き出し/読み込み）
+│   ├── live-chat-parser.js     アーカイブのチャットファイル（.live_chat.json）の解析
 │   └── storage.js              設定の永続化（localStorage / browser.storage.local）
 │
 ├── youtube-relay/
