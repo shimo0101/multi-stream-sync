@@ -89,7 +89,6 @@ multi-stream-sync/
 │   ├── youtube-chat.js         YouTube Data API v3 チャットポーリング
 │   ├── twitch-chat.js          Twitch IRC over WebSocket クライアント
 │   ├── comment-overlay.js      Canvas コメントオーバーレイ
-│   ├── sync-manager.js         配信開始時刻基準の時刻同期計算
 │   └── storage.js              設定の永続化（localStorage / browser.storage.local）
 │
 ├── youtube-relay/

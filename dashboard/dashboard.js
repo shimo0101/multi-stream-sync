@@ -1,9 +1,8 @@
-import { YouTubePlayer }              from '../scripts/youtube-player.js';
-import { TwitchPlayer }               from '../scripts/twitch-player.js';
+import { YouTubePlayer }              from '../scripts/youtube-player.js?v=1';
+import { TwitchPlayer }               from '../scripts/twitch-player.js?v=1';
 import { CommentOverlay }             from '../scripts/comment-overlay.js?v=47';
-import { SyncManager }                from '../scripts/sync-manager.js';
-import { YouTubeChatClient }          from '../scripts/youtube-chat.js';
-import { TwitchChatClient }           from '../scripts/twitch-chat.js';
+import { YouTubeChatClient }          from '../scripts/youtube-chat.js?v=1';
+import { TwitchChatClient }           from '../scripts/twitch-chat.js?v=1';
 import { loadSettings, saveSettings } from '../scripts/storage.js?v=1';
 
 // ===== グローバル状態 =====
@@ -16,7 +15,6 @@ const isIOS     = !isAndroid && (
     && !/Chrome\//.test(navigator.userAgent)
     && !/Firefox\//.test(navigator.userAgent))
 );
-const syncManager = new SyncManager();
 let settings = {};
 let panels   = [];      // PanelController[]
 let syncRefIdx = 0;     // 同期基準パネルのインデックス
@@ -333,7 +331,6 @@ class PanelController {
       if (this.playlistId && !this.playlistVideos.length) this.hydratePlaylistZapBar();
       const savedPos = await cbResolveResumePosition('youtube', videoId, getPlaybackPosition(this.resumeKey));
       player.load(videoId, { muted: this.isMuted, startSeconds: savedPos || 0 });
-      syncManager.registerPlayer(`p${this.idx}`, player);
       setStatus(savedPos
         ? `P${this.idx + 1} YouTube: "${videoId}" を読み込み中…（前回の続き ${formatHMS(savedPos)}〜）`
         : `P${this.idx + 1} YouTube: "${videoId}" を読み込み中…`);
@@ -353,7 +350,6 @@ class PanelController {
       this.resumeKey = parsed.type === 'video' ? `twitch:${parsed.id}` : null;
       const savedPos = await cbResolveResumePosition('twitch', parsed.id, getPlaybackPosition(this.resumeKey));
       player.load(parsed.id, parsed.type, { muted: this.isMuted, startSeconds: savedPos || 0 });
-      syncManager.registerPlayer(`p${this.idx}`, player);
       setStatus(savedPos
         ? `P${this.idx + 1} Twitch: "${parsed.id}" を読み込み中…（前回の続き ${formatHMS(savedPos)}〜）`
         : `P${this.idx + 1} Twitch: "${parsed.id}" を読み込み中…`);
@@ -369,7 +365,6 @@ class PanelController {
     this.startTimeSecs = newSecs;
     const hms = formatHMS(newSecs);
     document.getElementById(`start-${this.idx}`).value = hms;
-    syncManager.setStartTime(`p${this.idx}`, hms);
     saveSettings({ [`p${this.idx}Start`]: hms });
   }
 
@@ -816,7 +811,6 @@ function bindPanelEvents(idx) {
     e.target.classList.toggle('invalid', !ok && e.target.value !== '');
     if (ok) {
       panels[idx].startTimeSecs = secs;
-      syncManager.setStartTime(`p${idx}`, e.target.value.trim());
       saveSettings({ [`p${idx}Start`]: e.target.value.trim() });
     }
   });
@@ -841,7 +835,6 @@ function bindPanelEvents(idx) {
       const label = result.type === 'scheduled' ? '配信予定時刻' : '配信開始時刻';
       document.getElementById(`start-${idx}`).value = hms;
       panels[idx].startTimeSecs = parseHMS(hms);
-      syncManager.setStartTime(`p${idx}`, hms);
       saveSettings({ [`p${idx}Start`]: hms });
       setStatus(`${label}を取得: ${hms}（元データ UTC: ${result.raw}）`, 'ok');
     } catch (err) {
@@ -1340,7 +1333,6 @@ async function init() {
     const secs = parseHMS(settings[`p${i}Start`]);
     if (secs !== null) {
       p.startTimeSecs = secs;
-      syncManager.setStartTime(`p${i}`, settings[`p${i}Start`]);
     }
 
     // リスト読み込みモードの復元（動画一覧はまだ取得せず、実際に読込したタイミングで遅延取得する）
