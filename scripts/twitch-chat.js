@@ -8,6 +8,10 @@
  *   PRIVMSG ← チャットメッセージ
  *   PING/PONG ← キープアライブ（4分ごとに送信）
  */
+
+// スタンプ連打のコメントが行を長く占有しないよう、1コメントに表示する画像の数を制限する
+const MAX_EMOTES_PER_COMMENT = 10;
+
 export class TwitchChatClient {
   #ws = null;
   #channel = null;
@@ -108,38 +112,43 @@ export class TwitchChatClient {
       const isOwner     = badges.includes('broadcaster');
       const isModerator = badges.includes('moderator');
       const isMember    = badges.includes('subscriber') || badges.includes('founder');
-      const text        = TwitchChatClient.#stripEmotes(rawText, tags.emotes ?? '');
-      if (!text) return; // スタンプのみのメッセージは表示しない
-      this.#onMessage({ text, isOwner, isModerator, isMember });
+      // /me のコメントは "\x01ACTION 本文\x01" で届き、emotes の位置は本文の先頭から数える
+      const body        = rawText.replace(/^\x01ACTION (.*)\x01$/, '$1');
+      const { text, stamps } = TwitchChatClient.#extractEmotes(body, tags.emotes ?? '');
+      if (!text && !stamps.length) return;
+      this.#onMessage({ text, stamps, isOwner, isModerator, isMember });
       return;
     }
 
     // タグなし PRIVMSG（フォールバック）
     const plain = line.match(/^:\w+!\w+@\S+ PRIVMSG #\S+ :(.+)$/);
     if (plain) {
-      this.#onMessage({ text: plain[1], isOwner: false, isModerator: false, isMember: false });
+      this.#onMessage({ text: plain[1], stamps: [], isOwner: false, isModerator: false, isMember: false });
     }
   }
 
-  // emotes タグ（例: "25:0-4/354:6-10,15-19"）を使ってスタンプ部分を除去する
-  static #stripEmotes(text, emoteStr) {
-    if (!emoteStr) return text;
+  // emotes タグ（例: "25:0-4/354:6-10,15-19"）を使い、本文からスタンプ部分を取り除いて画像情報に変換する
+  static #extractEmotes(text, emoteStr) {
+    const chars  = [...text]; // 位置は Unicode コードポイント単位で届く
     const ranges = [];
     for (const part of emoteStr.split('/')) {
-      const colon = part.indexOf(':');
-      if (colon === -1) continue;
-      for (const range of part.slice(colon + 1).split(',')) {
-        const [s, e] = range.split('-').map(Number);
-        if (Number.isFinite(s) && Number.isFinite(e)) ranges.push([s, e]);
+      const [id, positions] = part.split(':');
+      if (!id || !positions) continue;
+      for (const range of positions.split(',')) {
+        const [start, end] = range.split('-').map(Number);
+        if (Number.isInteger(start) && Number.isInteger(end)) ranges.push({ id, start, end });
       }
     }
-    if (!ranges.length) return text;
-    ranges.sort((a, b) => b[0] - a[0]); // 末尾から削除して index がずれないよう降順
-    const chars = [...text]; // Unicode コードポイント単位で扱う
-    for (const [s, e] of ranges) {
-      chars.splice(s, e - s + 1);
-    }
-    return chars.join('').replace(/\s{2,}/g, ' ').trim();
+    if (!ranges.length) return { text, stamps: [] };
+
+    ranges.sort((a, b) => a.start - b.start);
+    const stamps = ranges.slice(0, MAX_EMOTES_PER_COMMENT).map(({ id, start, end }) => ({
+      url:          `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(id)}/static/dark/2.0`,
+      fallbackText: chars.slice(start, end + 1).join(''),
+    }));
+
+    for (const { start, end } of ranges.reverse()) chars.splice(start, end - start + 1); // 末尾から削除して位置のずれを防ぐ
+    return { text: chars.join('').replace(/\s{2,}/g, ' ').trim(), stamps };
   }
 
   #cleanup(status) {

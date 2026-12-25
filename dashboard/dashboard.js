@@ -2,7 +2,7 @@ import { YouTubePlayer }              from '../scripts/youtube-player.js?v=1';
 import { TwitchPlayer }               from '../scripts/twitch-player.js?v=1';
 import { CommentOverlay }             from '../scripts/comment-overlay.js?v=47';
 import { YouTubeChatClient }          from '../scripts/youtube-chat.js?v=1';
-import { TwitchChatClient }           from '../scripts/twitch-chat.js?v=1';
+import { TwitchChatClient }           from '../scripts/twitch-chat.js?v=2';
 import { loadSettings, saveSettings } from '../scripts/storage.js?v=1';
 import {
   loadStampDictionary, registerStamps, applyKnownStamps,
@@ -297,12 +297,12 @@ class PanelController {
     } else {
       if (!this._twChat) {
         this._twChat = new TwitchChatClient({
-          onMessage:      ({ text, isOwner, isModerator, isMember }) => {
+          onMessage:      ({ text, stamps, isOwner, isModerator, isMember }) => {
             const color = isOwner     ? 'rgba(250,204,21,0.92)'
                         : isModerator ? 'rgba(96,165,250,0.92)'
                         : isMember    ? 'rgba(110,231,183,0.92)'
                         : 'rgba(255,255,255,0.82)';
-            this.overlay.addComment(text, { color });
+            this.overlay.addComment(text, { color, stamps });
           },
           onError:        (msg) => setStatus(`P${this.idx + 1} Twitch チャットエラー: ${msg}`, 'error'),
           onStatusChange: (s)   => updateChatBtn(this.idx, s, 'Twitch'),
