@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="../icons/icon-96.png">
   <link rel="manifest" href="pwa.webmanifest">
   <title>MultiStream Sync</title>
-  <link rel="stylesheet" href="dashboard.css?v=64">
+  <link rel="stylesheet" href="dashboard.css?v=65">
 </head>
 <body>
 
@@ -72,6 +72,15 @@
           <button id="btn-stamp-dict-toggle" class="btn btn--secondary stamp-dict-toggle-btn" title="登録チャンネル一覧の表示を切り替え">▶ 一覧</button>
         </div>
         <ul id="stamp-dict-list" class="stamp-dict-list" hidden></ul>
+      </div>
+      <div class="settings-item">
+        <label class="config-label">チャットフォルダ</label>
+        <div class="settings-item-row">
+          <button id="btn-chat-folder" class="btn btn--secondary"
+                  title="チャットファイル（.live_chat.json）を置いているフォルダを指定する。動画を読み込んだとき、その動画のファイルがあれば自動で読み込む">📁 フォルダを指定</button>
+          <input type="file" id="chat-folder-files" webkitdirectory hidden>
+          <span id="chat-folder-status" class="config-label"></span>
+        </div>
       </div>
       <div class="settings-item">
         <label class="config-label">表示モード</label>
@@ -176,6 +185,6 @@
   <!-- チャンネルブラウザ バックドロップ（モバイルのみ表示） -->
   <div class="cb-backdrop" id="cb-backdrop"></div>
 
-  <script type="module" src="dashboard.js?v=72"></script>
+  <script type="module" src="dashboard.js?v=73"></script>
 </body>
 </html>

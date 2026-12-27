@@ -9,6 +9,10 @@ import {
   exportStampDictionary, importStampDictionaryFile,
 } from '../scripts/stamp-dictionary.js?v=1';
 import { extractYouTubeIdFromFilename, parseLiveChatJsonl } from '../scripts/live-chat-parser.js?v=1';
+import {
+  canRememberChatFolder, restoreChatFolder, pickChatFolder,
+  setChatFolderFiles, chatFolderName, findChatFile,
+} from '../scripts/chat-folder.js?v=1';
 
 // ===== グローバル状態 =====
 
@@ -315,7 +319,7 @@ class PanelController {
     }
   }
 
-  async load(rawUrl) {
+  async load(rawUrl, { autoChat = true } = {}) {
     const detected = detectPlatform(rawUrl);
     if (detected && detected !== this.platform) {
       this.setPlatform(detected);
@@ -342,6 +346,7 @@ class PanelController {
       setStatus(savedPos
         ? `P${this.idx + 1} YouTube: "${videoId}" を読み込み中…（前回の続き ${formatHMS(savedPos)}〜）`
         : `P${this.idx + 1} YouTube: "${videoId}" を読み込み中…`);
+      if (autoChat) this.loadChatFromFolder(videoId);
     } else {
       const parsed = parseTwitchInput(rawUrl);
       if (!parsed) { setStatus('Twitch: 有効なチャンネル名またはVOD URLを入力してください', 'error'); return; }
@@ -456,12 +461,13 @@ class PanelController {
     const videoId = extractYouTubeIdFromFilename(file.name);
     if (videoId && videoId !== this.loadedId) {
       document.getElementById(`url-${this.idx}`).value = videoId;
-      await this.load(videoId);
+      await this.load(videoId, { autoChat: false });
     } else if (!videoId && !this.loadedId) {
       setStatus(`P${this.idx + 1}: ファイル名から動画IDを判別できませんでした。先に動画URLを読み込んでください`, 'error');
       return;
     }
 
+    const targetId = this.loadedId;
     let text;
     try {
       text = await file.text();
@@ -469,6 +475,7 @@ class PanelController {
       setStatus(`P${this.idx + 1}: ファイルの読み込みに失敗しました: ${err.message}`, 'error');
       return;
     }
+    if (this.loadedId !== targetId) return; // 読んでいる間に別の動画へ切り替わった
 
     const items = parseLiveChatJsonl(text);
     if (!items.length) {
@@ -489,6 +496,20 @@ class PanelController {
       registerStamps(channelId, allStamps);
       cbRenderStampDictList();
     }
+  }
+
+  // 指定済みのフォルダにこの動画のチャットファイルがあれば読み込む。読み込みを始めたらtrueを返す
+  async loadChatFromFolder(videoId, { ask = false } = {}) {
+    const before = this.loadedId;
+    let file = null;
+    try {
+      file = await findChatFile(videoId, { ask });
+    } catch (err) {
+      setStatus(`P${this.idx + 1}: チャットフォルダを読めませんでした: ${err.message}`, 'error');
+    }
+    if (!file || this.loadedId !== before) return false;
+    this.loadChatReplayFile(file);
+    return true;
   }
 
   // プレイリストをこのパネルで開き、リスト読み込みモードに入る（先頭 or 指定動画を読み込む）
@@ -993,8 +1014,13 @@ function bindPanelEvents(idx) {
     setStatus(`P${pi + 1} を ${formatHMS(secs)} にジャンプしました`, 'ok');
   });
 
-  // チャットJSON読込（yt-dlp連携）ボタン → 隠しファイル入力をトリガー
-  document.getElementById(`btn-chat-replay-${idx}`).addEventListener('click', () => {
+  // チャットJSON読込（yt-dlp連携）ボタン → 指定フォルダにあればそれを使い、なければ隠しファイル入力をトリガー。
+  // すでに読み込み済みなら、別のファイルを選び直せるようファイル選択を開く
+  document.getElementById(`btn-chat-replay-${idx}`).addEventListener('click', async () => {
+    const panel   = panels[idx];
+    const videoId = targetVideoId(idx);
+    const already = videoId === panel.loadedId && panel.chatReplayItems.length > 0;
+    if (chatFolderName() && videoId && !already && await panel.loadChatFromFolder(videoId, { ask: true })) return;
     document.getElementById(`chat-replay-file-${idx}`).click();
   });
   document.getElementById(`chat-replay-file-${idx}`).addEventListener('change', (e) => {
@@ -1140,14 +1166,18 @@ function parseYouTubeId(raw) {
   return null;
 }
 
-// チャットファイルを作るアプリ（Android: Seal / PC: get-live-chat）へ動画のURLを渡す。
-// 読み込む前の動画でも渡せるよう、URL欄を優先する。
+// これから見ようとしている動画のID。読み込む前の動画でも使えるよう、URL欄を優先する。
 // リスト読み込みモードではURL欄がプレイリストのURLのことがあるため、再生中の動画を使う
-async function sendUrlForChatFile(idx) {
-  const label   = `P${idx + 1}`;
+function targetVideoId(idx) {
   const panel   = panels[idx];
   const typedId = parseYouTubeId(document.getElementById(`url-${idx}`).value.trim());
-  const videoId = (!panel.playlistId && typedId) || panel.loadedId || typedId;
+  return (!panel.playlistId && typedId) || panel.loadedId || typedId;
+}
+
+// チャットファイルを作るアプリ（Android: Seal / PC: get-live-chat）へ動画のURLを渡す
+async function sendUrlForChatFile(idx) {
+  const label   = `P${idx + 1}`;
+  const videoId = targetVideoId(idx);
   if (!videoId) {
     setStatus(`${label}: 先にYouTubeの動画URLを入力してください`, 'error');
     return;
@@ -1329,6 +1359,8 @@ async function fetchYouTubeStartTime(videoId, apiKey) {
 
 async function init() {
   settings = await loadSettings();
+  await restoreChatFolder();
+  renderChatFolder();
 
   // GitHub Pages での relay URL 自動設定
   if (location.hostname.endsWith('github.io') && !settings.ytRelayUrl && !settings.twRelayUrl) {
@@ -1874,6 +1906,42 @@ function renderComments(listEl, items, panelIdx) {
   }).join('');
   listEl.insertAdjacentHTML('beforeend', html);
 }
+
+// ===== チャットフォルダの指定（探す処理は scripts/chat-folder.js） =====
+
+function renderChatFolder() {
+  const name = chatFolderName();
+  const el   = document.getElementById('chat-folder-status');
+  el.textContent = el.title =
+    !name ? '未指定' : canRememberChatFolder ? `📁 ${name}` : `📁 ${name}（ページを開き直すまで有効）`;
+}
+
+// 指定した時点で表示中の動画にも、チャットファイルがあれば読み込む
+function onChatFolderChosen() {
+  renderChatFolder();
+  setStatus(`チャットフォルダを「${chatFolderName()}」にしました`, 'ok');
+  for (const panel of panels) {
+    if (panel?.platform === 'youtube' && panel.loadedId && !panel.chatReplayItems.length) {
+      panel.loadChatFromFolder(panel.loadedId);
+    }
+  }
+}
+
+document.getElementById('btn-chat-folder').addEventListener('click', async () => {
+  if (!canRememberChatFolder) { document.getElementById('chat-folder-files').click(); return; }
+  try {
+    await pickChatFolder();
+    onChatFolderChosen();
+  } catch (err) {
+    if (err.name !== 'AbortError') setStatus(`フォルダを指定できませんでした: ${err.message}`, 'error');
+  }
+});
+document.getElementById('chat-folder-files').addEventListener('change', (e) => {
+  if (!e.target.files.length) return;
+  setChatFolderFiles(e.target.files);
+  e.target.value = ''; // 同じフォルダを選び直したときも反応させる
+  onChatFolderChosen();
+});
 
 // ===== スタンプ辞書の一覧表示（辞書本体は scripts/stamp-dictionary.js） =====
 

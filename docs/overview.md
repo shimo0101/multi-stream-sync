@@ -91,6 +91,7 @@ multi-stream-sync/
 │   ├── comment-overlay.js      Canvas コメントオーバーレイ
 │   ├── stamp-dictionary.js     スタンプ辞書（登録・照合・JSON書き出し/読み込み）
 │   ├── live-chat-parser.js     アーカイブのチャットファイル（.live_chat.json）の解析
+│   ├── chat-folder.js          チャットファイルの置き場所の記憶と、動画IDからの検索
 │   └── storage.js              設定の永続化（localStorage / browser.storage.local）
 │
 ├── youtube-relay/

@@ -177,6 +177,7 @@ body {
 }
 .settings-item .input { flex: 1; min-width: 0; }
 .settings-item-row { display: flex; gap: 8px; flex: 1; min-width: 0; }
+#chat-folder-status { align-self: center; overflow: hidden; text-overflow: ellipsis; }
 
 /* スタンプ辞書欄: ボタン行の下に一覧を独立した行として表示するため縦積みにする */
 .settings-item--stamp-dict { flex-wrap: wrap; row-gap: 6px; }
