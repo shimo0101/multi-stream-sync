@@ -70,6 +70,8 @@ body {
   white-space: nowrap;
   transition: background 0.12s, opacity 0.12s;
 }
+/* .btnのdisplayが[hidden]のUAデフォルト(display:none)に勝ってしまうため明示的に上書きする */
+.btn[hidden] { display: none; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .btn--primary   { background: #7c3aed; color: #fff; }

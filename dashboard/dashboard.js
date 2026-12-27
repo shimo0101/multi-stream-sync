@@ -103,6 +103,8 @@ function createPanelHTML(idx) {
           <button id="btn-chat-replay-${idx}" class="btn btn--secondary"
                   title="yt-dlpで取得したlive_chat.jsonを読み込み、アーカイブ再生に同期してチャットを再現する（ファイル名から動画を自動読み込み）">📄 チャット読込</button>
           <input type="file" id="chat-replay-file-${idx}" accept=".json,application/json" hidden>
+          <button id="btn-chat-create-${idx}" class="btn btn--secondary"
+                  title="チャットファイルを作るために、この動画のURLを渡す（Android: 共有画面でSealを選ぶ / PC: URLをコピーしてget-live-chatを実行）">📥 チャット作成</button>
         </div>
         <div class="config-row zap-bar" id="zap-bar-${idx}" hidden>
           <button id="btn-zap-prev-${idx}" class="btn btn--secondary" title="前の動画へ">◀ 前へ</button>
@@ -230,6 +232,7 @@ class PanelController {
 
     // チャットJSON読込（yt-dlp連携）もYouTubeのみ対応
     document.getElementById(`btn-chat-replay-${this.idx}`).hidden = (platform !== 'youtube');
+    document.getElementById(`btn-chat-create-${this.idx}`).hidden = (platform !== 'youtube');
     this.resetChatReplay();
     this.liveChatChannelId = null;
 
@@ -999,6 +1002,8 @@ function bindPanelEvents(idx) {
     if (file) panels[idx].loadChatReplayFile(file);
   });
 
+  document.getElementById(`btn-chat-create-${idx}`).addEventListener('click', () => sendUrlForChatFile(idx));
+
   // リスト読み込みモード（ザッピング）
   document.getElementById(`btn-zap-prev-${idx}`).addEventListener('click', () => panels[idx].zapPlaylist(-1));
   document.getElementById(`btn-zap-next-${idx}`).addEventListener('click', () => panels[idx].zapPlaylist(1));
@@ -1133,6 +1138,36 @@ function parseYouTubeId(raw) {
         || null;
   } catch {}
   return null;
+}
+
+// チャットファイルを作るアプリ（Android: Seal / PC: get-live-chat）へ動画のURLを渡す。
+// 読み込む前の動画でも渡せるよう、URL欄を優先する。
+// リスト読み込みモードではURL欄がプレイリストのURLのことがあるため、再生中の動画を使う
+async function sendUrlForChatFile(idx) {
+  const label   = `P${idx + 1}`;
+  const panel   = panels[idx];
+  const typedId = parseYouTubeId(document.getElementById(`url-${idx}`).value.trim());
+  const videoId = (!panel.playlistId && typedId) || panel.loadedId || typedId;
+  if (!videoId) {
+    setStatus(`${label}: 先にYouTubeの動画URLを入力してください`, 'error');
+    return;
+  }
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+
+  if (isAndroid && navigator.share) {
+    try {
+      await navigator.share({ url });
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return; // 共有画面を閉じただけ
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    setStatus(`${label}: 動画のURLをコピーしました。${isAndroid ? 'Sealに貼り付けてください' : 'get-live-chat を実行してください'}`, 'ok');
+  } catch {
+    setStatus(`${label}: URLをコピーできませんでした: ${url}`, 'error');
+  }
 }
 
 function parseTwitchInput(raw) {
