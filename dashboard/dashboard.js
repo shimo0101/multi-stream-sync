@@ -1184,17 +1184,21 @@ async function sendUrlForChatFile(idx) {
   }
   const url = `https://www.youtube.com/watch?v=${videoId}`;
 
-  if (isAndroid && navigator.share) {
+  // 「PC版サイト」表示ではUAからAndroidと分からないため、主な操作がタッチかどうかでも判定する
+  const isPhone = isAndroid || matchMedia('(pointer: coarse)').matches;
+  let reason = '';
+  if (isPhone) {
     try {
       await navigator.share({ url });
       return;
     } catch (err) {
       if (err.name === 'AbortError') return; // 共有画面を閉じただけ
+      reason = `（共有画面を開けませんでした: ${err.name}）`;
     }
   }
   try {
     await navigator.clipboard.writeText(url);
-    setStatus(`${label}: 動画のURLをコピーしました。${isAndroid ? 'Sealに貼り付けてください' : 'get-live-chat を実行してください'}`, 'ok');
+    setStatus(`${label}: 動画のURLをコピーしました。${isPhone ? `Sealに貼り付けてください${reason}` : 'get-live-chat を実行してください'}`, 'ok');
   } catch {
     setStatus(`${label}: URLをコピーできませんでした: ${url}`, 'error');
   }
