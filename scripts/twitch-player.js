@@ -17,6 +17,13 @@ function secondsToTwitchTime(seconds) {
   return `${h}h${m}m${sec}s`;
 }
 
+// 新しいタブを開く許可(allow-popups)と、ページごと移動する許可(allow-top-navigation)だけを外したもの。
+// 誤タップで別のページへ飛ばないようにする
+const SANDBOX_WITHOUT_LINKS = [
+  'allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-presentation',
+  'allow-orientation-lock', 'allow-pointer-lock', 'allow-storage-access-by-user-activation',
+].join(' ');
+
 export class TwitchPlayer {
   #mode = 'sdk';
   #sdk = null;
@@ -39,9 +46,10 @@ export class TwitchPlayer {
     if (relayUrl) this.#setupMsgListener();
   }
 
-  load(id, type = 'channel', { muted = false, startSeconds = 0 } = {}) {
+  // blockLinksはrelayモードのみ対応
+  load(id, type = 'channel', { muted = false, startSeconds = 0, blockLinks = false } = {}) {
     this.#mode === 'relay'
-      ? this.#loadRelay(id, type, muted, startSeconds)
+      ? this.#loadRelay(id, type, muted, startSeconds, blockLinks)
       : this.#loadSdk(id, type, muted, startSeconds);
   }
 
@@ -139,7 +147,7 @@ export class TwitchPlayer {
     window.addEventListener('message', this.#msgHandler);
   }
 
-  #loadRelay(id, type, muted = false, startSeconds = 0) {
+  #loadRelay(id, type, muted = false, startSeconds = 0, blockLinks = false) {
     const container = document.getElementById(this.#containerId);
     if (!container) return;
 
@@ -159,6 +167,7 @@ export class TwitchPlayer {
     if (muted) url.searchParams.set('muted', '1');
 
     const iframe = document.createElement('iframe');
+    if (blockLinks) iframe.setAttribute('sandbox', SANDBOX_WITHOUT_LINKS);
     iframe.src           = url.toString();
     iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;';
     iframe.allow         = 'autoplay; fullscreen';

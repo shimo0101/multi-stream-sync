@@ -1,9 +1,9 @@
 import { YouTubePlayer }              from '../scripts/youtube-player.js?v=1';
-import { TwitchPlayer }               from '../scripts/twitch-player.js?v=1';
+import { TwitchPlayer }               from '../scripts/twitch-player.js?v=2';
 import { CommentOverlay }             from '../scripts/comment-overlay.js?v=47';
 import { YouTubeChatClient }          from '../scripts/youtube-chat.js?v=1';
 import { TwitchChatClient }           from '../scripts/twitch-chat.js?v=2';
-import { loadSettings, saveSettings } from '../scripts/storage.js?v=1';
+import { loadSettings, saveSettings } from '../scripts/storage.js?v=2';
 import {
   loadStampDictionary, registerStamps, applyKnownStamps,
   exportStampDictionary, importStampDictionaryFile,
@@ -362,7 +362,9 @@ class PanelController {
       // レジューム対象はVOD（録画）のみ。ライブチャンネルには resumeKey を設定しない
       this.resumeKey = parsed.type === 'video' ? `twitch:${parsed.id}` : null;
       const savedPos = await cbResolveResumePosition('twitch', parsed.id, getPlaybackPosition(this.resumeKey));
-      player.load(parsed.id, parsed.type, { muted: this.isMuted, startSeconds: savedPos || 0 });
+      player.load(parsed.id, parsed.type, {
+        muted: this.isMuted, startSeconds: savedPos || 0, blockLinks: !!settings.twBlockLinks,
+      });
       setStatus(savedPos
         ? `P${this.idx + 1} Twitch: "${parsed.id}" を読み込み中…（前回の続き ${formatHMS(savedPos)}〜）`
         : `P${this.idx + 1} Twitch: "${parsed.id}" を読み込み中…`);
@@ -1387,6 +1389,7 @@ async function init() {
   setValue('tw-relay-url', settings.twRelayUrl);
   setValue('tw-client-id', settings.twClientId);
   applyForceDesktop(!!settings.forceDesktop);
+  renderTwBlockLinks();
   // 横画面強制ロックはユーザー操作(クリック)なしでは取得できないため、ここではボタンの
   // 見た目だけ復元する（実際のロックは起動時には行わず、ユーザーに再度ボタンを押してもらう）
   document.getElementById('btn-force-landscape')?.classList.toggle('is-active', !!settings.forceLandscape);
@@ -1684,6 +1687,18 @@ function applyForceDesktop(enabled) {
     enabled ? FORCE_DESKTOP_VIEWPORT : NORMAL_VIEWPORT);
   document.getElementById('btn-force-desktop').classList.toggle('is-active', enabled);
 }
+
+// Twitchの埋め込みプレイヤー内のリンクを開かない設定（読み込み時に反映されるため、読み込み直しが必要）
+function renderTwBlockLinks() {
+  document.getElementById('btn-tw-block-links').classList.toggle('is-active', !!settings.twBlockLinks);
+}
+
+document.getElementById('btn-tw-block-links').addEventListener('click', () => {
+  settings.twBlockLinks = !settings.twBlockLinks;
+  renderTwBlockLinks();
+  saveSettings({ twBlockLinks: settings.twBlockLinks });
+  setStatus(`Twitchのリンクを${settings.twBlockLinks ? '開かない' : '開く'}設定にしました。表示中のTwitchは「読込」を押し直すと反映されます`, 'ok');
+});
 
 document.getElementById('btn-force-desktop').addEventListener('click', () => {
   settings.forceDesktop = !settings.forceDesktop;

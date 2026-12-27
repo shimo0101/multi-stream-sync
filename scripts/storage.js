@@ -27,6 +27,8 @@ const DEFAULTS = {
   forceDesktop: false,
   // 横画面を強制（XREAL等でスマホ本体が物理的に回転せず全画面表示が縦に固定されてしまう場合の手動切り替え）
   forceLandscape: false,
+  // Twitchの埋め込みプレイヤー内のリンクを開かない（スマホでの誤タップ対策）
+  twBlockLinks: false,
 };
 
 const useExtStorage =
