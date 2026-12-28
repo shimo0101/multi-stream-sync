@@ -535,12 +535,13 @@ class PanelController {
     return true;
   }
 
-  // プレイリストをこのパネルで開き、リスト読み込みモードに入る（先頭 or 指定動画を読み込む）
-  enterPlaylistMode(playlistId, videos, resumeVideoId) {
+  // プレイリストをこのパネルで開き、リスト読み込みモードに入る。
+  // loadFirst=falseなら先頭の動画を読み込まず、今の動画を残したまま一覧だけを使えるようにする
+  enterPlaylistMode(playlistId, videos, { loadFirst = true } = {}) {
     this.playlistId     = playlistId;
     this.playlistVideos = videos;
     document.getElementById(`zap-bar-${this.idx}`).hidden = false;
-    this.load(resumeVideoId || videos[0].videoId);
+    if (loadFirst) this.load(videos[0].videoId);
     this.updateZapPosLabel();
     this.renderZapPickList();
   }
@@ -603,8 +604,7 @@ class PanelController {
 
   // サムネイル付き一覧（🖼ボタンで開いたときだけ構築＝画像はここで初めて読み込まれる）
   renderZapThumbList() {
-    const list = cbFavorites.playlists.find(p => p.playlistId === this.playlistId);
-    document.getElementById('zap-sheet-title').textContent = list?.name || '再生リスト';
+    document.getElementById('zap-sheet-title').textContent = zapListName(this.playlistId);
     document.getElementById('zap-sheet-sub').textContent   = `P${this.idx + 1} で再生 · ${this.playlistVideos.length} 本`;
     document.getElementById('zap-sheet-list').innerHTML = this.playlistVideos.map((v, i) => {
       const current = v.videoId === this.loadedId;
@@ -1092,11 +1092,21 @@ const zapSheet = document.getElementById('zap-sheet');
 function openZapSheet(idx) {
   zapSheetIdx = idx;
   panels[idx].renderZapThumbList();
-  zapSheet.showModal();
+  if (!zapSheet.open) zapSheet.showModal();
+  document.getElementById('zap-sheet-list').scrollTop = 0;
   zapSheet.querySelector('.is-current')?.scrollIntoView({ block: 'center' });
 }
 
 function closeZapSheet() { zapSheet.close(); }
+
+function zapListName(playlistId) {
+  if (!isNewUploadsId(playlistId)) {
+    return cbFavorites.playlists.find(p => p.playlistId === playlistId)?.name || '再生リスト';
+  }
+  const groupId = playlistId.slice(NEW_UPLOADS_PREFIX.length);
+  const group   = groupId === 'none' ? '未分類' : cbGroups.youtube.find(g => g.id === groupId)?.name;
+  return group ? `新着動画（${group}）` : '新着動画';
+}
 
 zapSheet.addEventListener('close', () => { zapSheetIdx = null; });
 document.getElementById('zap-sheet-close').addEventListener('click', closeZapSheet);
@@ -2181,11 +2191,11 @@ async function cbFetchJsonWithRetry(url, retriesLeft = 2) {
   return res.json();
 }
 
-// チャンネルの直近アップロード（ライブ中の配信も含む）のvideoIdを数件取得する。
+// チャンネルの直近アップロード（ライブ中の配信も含む）を数件取得する。[{videoId, publishedAt}]
 // search.list（1回100ユニット・レート制限が厳しい）ではなく、
 // playlistItems.list（1回1ユニット・レート制限が緩い）を使うことで
 // 登録チャンネルが多くても429エラーやクォータ枯渇が起きにくくする
-async function cbFetchRecentUploadIds(channelId, count = 3) {
+async function cbFetchRecentUploads(channelId, count = 3) {
   const apiKey = settings.ytApiKey;
   const uploadsId = 'UU' + channelId.slice(2);
   const url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
@@ -2196,7 +2206,10 @@ async function cbFetchRecentUploadIds(channelId, count = 3) {
 
   try {
     const data = await cbFetchJsonWithRetry(url);
-    return (data?.items ?? []).map(i => i.contentDetails.videoId);
+    return (data?.items ?? []).map(i => ({
+      videoId:     i.contentDetails.videoId,
+      publishedAt: i.contentDetails.videoPublishedAt,
+    }));
   } catch {
     return [];
   }
@@ -2225,10 +2238,29 @@ async function cbFetchLiveStatusBatch(videoIds) {
   return result;
 }
 
+// 登録チャンネルの新着は、専用のIDを持つプレイリストとして扱い、ザッピングや一覧の仕組みをそのまま使う。
+// 形式は '@new:' + グループID（'' = すべて / 'none' = 未分類）
+const NEW_UPLOADS_PREFIX      = '@new:';
+const NEW_UPLOADS_PER_CHANNEL = 5;
+const isNewUploadsId = (id) => !!id && id.startsWith(NEW_UPLOADS_PREFIX);
+
+// 登録チャンネルの最近の動画を新しい順に最大50件返す（消費は「チャンネル数 + 1」ユニット）
+async function cbFetchNewUploads(groupId) {
+  const channels = cbFavorites.youtube.filter(ch =>
+    !groupId || (groupId === 'none' ? !ch.groupId : ch.groupId === groupId));
+  const uploads = [];
+  await cbRunLimited(channels, 5, async (ch) => {
+    uploads.push(...await cbFetchRecentUploads(ch.channelId, NEW_UPLOADS_PER_CHANNEL));
+  });
+  uploads.sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
+  return cbFetchVideoDetails([...new Set(uploads.map(u => u.videoId))].slice(0, 50));
+}
+
 // 登録済みプレイリストの動画一覧を取得する（再生順、先頭50件まで・ページネーション無し）
 async function cbFetchPlaylistVideos(playlistId) {
   const apiKey = settings.ytApiKey;
   if (!apiKey) throw new Error('YouTube API Key が未設定です（⚙ 共通設定で入力してください）');
+  if (isNewUploadsId(playlistId)) return cbFetchNewUploads(playlistId.slice(NEW_UPLOADS_PREFIX.length));
 
   const plUrl = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
   plUrl.searchParams.set('part', 'contentDetails');
@@ -2237,13 +2269,17 @@ async function cbFetchPlaylistVideos(playlistId) {
   plUrl.searchParams.set('key', apiKey);
 
   const plData   = await cbFetchJsonWithRetry(plUrl);
-  const videoIds = (plData?.items ?? []).map(i => i.contentDetails.videoId);
+  return cbFetchVideoDetails((plData?.items ?? []).map(i => i.contentDetails.videoId));
+}
+
+// 動画IDの並び（最大50件）を、一覧表示に使う情報に変換する
+async function cbFetchVideoDetails(videoIds) {
   if (!videoIds.length) return [];
 
   const vUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
   vUrl.searchParams.set('part', 'snippet,contentDetails,statistics'); // partを増やしても消費は1ユニットのまま
   vUrl.searchParams.set('id', videoIds.join(','));
-  vUrl.searchParams.set('key', apiKey);
+  vUrl.searchParams.set('key', settings.ytApiKey);
   const vData        = await cbFetchJsonWithRetry(vUrl);
   // サムネイルは既に取得済みのsnippetに含まれているため追加のAPI呼び出しは発生しない。
   // 実際の画像読み込み（＝ネットワーク負荷）はサムネイル付き一覧を開いたときだけ発生する
@@ -2297,7 +2333,20 @@ function cbRenderYtList() {
   const sortBar = cbYtLiveSorted
     ? `<li><div class="cb-sort-bar">ライブ順で表示中 <button class="btn-sort-reset" data-reset-yt-sort>↺ 元の順序</button></div></li>`
     : '';
-  list.innerHTML = sortBar + view.map((ch, vi) => `
+  const newRow = cbEditMode.youtube ? '' : `
+    <li class="cb-item">
+      <div class="cb-row">
+        <div class="cb-avatar-initial" style="background:#7c3aed">🆕</div>
+        <div class="cb-info">
+          <div class="cb-name">新着動画</div>
+          <div class="cb-status">下の${view.length}チャンネルの最近の動画</div>
+        </div>
+        <div class="cb-actions">
+          <div class="cb-panel-row">${cbPanelButtons('data-cb-yt-new', !cbNewUploadsBusy)}</div>
+        </div>
+      </div>
+    </li>`;
+  list.innerHTML = newRow + sortBar + view.map((ch, vi) => `
     <li class="cb-item${ch.liveVideoId ? ' is-live' : ''}${cbEditMode.youtube ? ' is-editing' : ''}">
       <div class="cb-row">
         ${ch.thumbnailUrl
@@ -2638,7 +2687,7 @@ document.getElementById('cb-yt-refresh').addEventListener('click', async () => {
   // 1) 各チャンネルの直近アップロードIDを取得（同時実行数5・playlistItems.listは軽量でレート制限が緩い）
   const recentIds = {}; // channelId -> [videoId, ...]
   await cbRunLimited(cbFavorites.youtube, 5, async (ch) => {
-    recentIds[ch.channelId] = await cbFetchRecentUploadIds(ch.channelId);
+    recentIds[ch.channelId] = (await cbFetchRecentUploads(ch.channelId)).map(u => u.videoId);
   });
 
   // 2) 集めた動画IDをまとめてライブ判定（videos.list、50件ずつバッチ）
@@ -2905,6 +2954,9 @@ document.getElementById('cb-yt-list').addEventListener('click', (e) => {
     cbYtLiveSorted = false; cbRenderYtList(); return;
   }
 
+  const newPi = e.target.dataset.cbYtNew;
+  if (newPi != null) { cbOpenNewUploads(Number(newPi)); return; }
+
   const upIdx = e.target.dataset.cbYtUp;
   if (upIdx != null) {
     cbSwapWithFilteredNeighbor('youtube', Number(upIdx), -1);
@@ -3030,6 +3082,33 @@ async function cbOpenPlaylistInPanel(pl, pi) {
   panels[pi].enterPlaylistMode(pl.playlistId, videos);
   saveSettings({ [`p${pi}Platform`]: 'youtube', [`p${pi}PlaylistId`]: pl.playlistId, [`p${pi}Url`]: videos[0].videoId });
   cbClose();
+}
+
+// 登録チャンネルの新着を取得し、指定パネル用の一覧画面を開く（選ぶまで動画は切り替えない）
+let cbNewUploadsBusy = false;
+async function cbOpenNewUploads(pi) {
+  if (cbNewUploadsBusy) return;
+  cbNewUploadsBusy = true;
+  const listId = NEW_UPLOADS_PREFIX + (cbActiveGroup.youtube ?? '');
+  cbRenderYtList();
+  cbSetStatus('新着動画を取得中…');
+  let videos = [];
+  let error  = '新着動画を取得できませんでした（APIの上限か、通信エラーの可能性があります）';
+  try {
+    videos = await cbFetchPlaylistVideos(listId);
+  } catch (err) {
+    error = `新着動画の取得に失敗しました: ${err.message}`;
+  }
+  cbNewUploadsBusy = false;
+  cbRenderYtList();
+  if (!videos.length) { cbSetStatus(error, 'error'); return; }
+  if (!panels[pi]) return; // 取得中にパネルが減らされた
+  cbSetStatus(`新着動画 ${videos.length} 本を取得しました`, 'ok');
+  panels[pi].setPlatform('youtube');
+  panels[pi].enterPlaylistMode(listId, videos, { loadFirst: false });
+  saveSettings({ [`p${pi}Platform`]: 'youtube', [`p${pi}PlaylistId`]: listId });
+  cbClose();
+  openZapSheet(pi);
 }
 
 // チャンネルのグループ移動（編集モード中のセレクトボックス）
