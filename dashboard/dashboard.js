@@ -120,9 +120,8 @@ function createPanelHTML(idx) {
         </div>
         <div class="config-row zap-pick-row" id="zap-pick-row-${idx}" hidden>
           <select id="zap-pick-select-${idx}" class="zap-pick-select"></select>
-          <button id="btn-zap-thumb-${idx}" class="btn btn--secondary" title="サムネイル付き一覧に切り替え（画像を読み込みます）">🖼</button>
+          <button id="btn-zap-thumb-${idx}" class="btn btn--secondary" title="サムネイル付きの一覧を開く（画像を読み込みます）">🖼</button>
         </div>
-        <ul class="zap-thumb-list" id="zap-thumb-list-${idx}" hidden></ul>
         <div class="comments-panel" id="comments-panel-${idx}" hidden>
           <div class="comments-panel-header">
             <span class="comments-panel-title">💬 コメント</span>
@@ -245,7 +244,7 @@ class PanelController {
     // リスト読み込みモード（ザッピング）もYouTubeのみ対応。プラットフォーム切替時は必ず解除する
     document.getElementById(`zap-bar-${this.idx}`).hidden = true;
     document.getElementById(`zap-pick-row-${this.idx}`).hidden = true;
-    document.getElementById(`zap-thumb-list-${this.idx}`).hidden = true;
+    if (zapSheetIdx === this.idx) closeZapSheet();
     if (this.playlistId) {
       this.playlistId     = null;
       this.playlistVideos = [];
@@ -590,7 +589,7 @@ class PanelController {
   }
 
   // 一覧選択ドロップダウン（番号+タイトルのみ、サムネイルは読み込まない軽量版）を再構築する。
-  // サムネイル一覧が開いている場合はそちらも合わせて再構築する
+  // サムネイル一覧がこのパネル用に開いている場合はそちらも合わせて再構築する
   renderZapPickList() {
     const select = document.getElementById(`zap-pick-select-${this.idx}`);
     if (!select) return;
@@ -599,22 +598,32 @@ class PanelController {
     ).join('');
     if (this.loadedId) select.value = this.loadedId;
 
-    const thumbList = document.getElementById(`zap-thumb-list-${this.idx}`);
-    if (thumbList && !thumbList.hidden) this.renderZapThumbList();
+    if (zapSheetIdx === this.idx) this.renderZapThumbList();
   }
 
   // サムネイル付き一覧（🖼ボタンで開いたときだけ構築＝画像はここで初めて読み込まれる）
   renderZapThumbList() {
-    const list = document.getElementById(`zap-thumb-list-${this.idx}`);
-    if (!list) return;
-    list.innerHTML = this.playlistVideos.map((v, i) => `
-      <li class="zap-thumb-item${v.videoId === this.loadedId ? ' is-current' : ''}" data-video-id="${escHtml(v.videoId)}">
-        ${v.thumbnailUrl
-          ? `<img class="zap-thumb-img" src="${escHtml(v.thumbnailUrl)}" alt="" loading="lazy">`
-          : `<div class="zap-thumb-img zap-thumb-noimg"></div>`}
-        <span class="zap-thumb-title">${i + 1}. ${escHtml(v.title)}</span>
-      </li>
-    `).join('');
+    const list = cbFavorites.playlists.find(p => p.playlistId === this.playlistId);
+    document.getElementById('zap-sheet-title').textContent = list?.name || '再生リスト';
+    document.getElementById('zap-sheet-sub').textContent   = `P${this.idx + 1} で再生 · ${this.playlistVideos.length} 本`;
+    document.getElementById('zap-sheet-list').innerHTML = this.playlistVideos.map((v, i) => {
+      const current = v.videoId === this.loadedId;
+      return `
+      <li>
+        <button class="zap-item${current ? ' is-current' : ''}" data-video-id="${escHtml(v.videoId)}"${current ? ' aria-current="true"' : ''}>
+          <span class="zap-item-no">${current ? '▶' : i + 1}</span>
+          <span class="zap-item-thumb">
+            ${v.thumbnailUrl ? `<img src="${escHtml(v.thumbnailUrl)}" alt="" loading="lazy">` : ''}
+            ${v.badge ? `<span class="zap-item-badge${v.isLive ? ' is-live' : ''}">${escHtml(v.badge)}</span>` : ''}
+          </span>
+          <span class="zap-item-text">
+            <span class="zap-item-title">${escHtml(v.title)}</span>
+            <span class="zap-item-channel">${escHtml(v.channel)}</span>
+            <span class="zap-item-meta">${escHtml(v.meta)}</span>
+          </span>
+        </button>
+      </li>`;
+    }).join('');
   }
 
   // プレイリストの動画一覧を再取得する（YouTube側で中身を編集した場合に反映させるため）
@@ -639,7 +648,7 @@ class PanelController {
     this.playlistVideos = [];
     document.getElementById(`zap-bar-${this.idx}`).hidden = true;
     document.getElementById(`zap-pick-row-${this.idx}`).hidden = true;
-    document.getElementById(`zap-thumb-list-${this.idx}`).hidden = true;
+    if (zapSheetIdx === this.idx) closeZapSheet();
     saveSettings({ [`p${this.idx}PlaylistId`]: '' });
   }
 
@@ -1072,17 +1081,33 @@ function bindPanelEvents(idx) {
   });
 
   // サムネイル付き一覧（🖼）: 押したときだけ画像を読み込む
-  document.getElementById(`btn-zap-thumb-${idx}`).addEventListener('click', () => {
-    const list    = document.getElementById(`zap-thumb-list-${idx}`);
-    const opening = list.hidden;
-    list.hidden = !opening;
-    if (opening) panels[idx].renderZapThumbList();
-  });
-  document.getElementById(`zap-thumb-list-${idx}`).addEventListener('click', (e) => {
-    const item = e.target.closest('.zap-thumb-item');
-    if (item) panels[idx].pickPlaylistVideo(item.dataset.videoId);
-  });
+  document.getElementById(`btn-zap-thumb-${idx}`).addEventListener('click', () => openZapSheet(idx));
 }
+
+// ===== サムネイル付き一覧（全パネル共通の1枚を使い回す） =====
+
+let zapSheetIdx = null; // 一覧を開いているパネルのインデックス（閉じているときはnull）
+const zapSheet = document.getElementById('zap-sheet');
+
+function openZapSheet(idx) {
+  zapSheetIdx = idx;
+  panels[idx].renderZapThumbList();
+  zapSheet.showModal();
+  zapSheet.querySelector('.is-current')?.scrollIntoView({ block: 'center' });
+}
+
+function closeZapSheet() { zapSheet.close(); }
+
+zapSheet.addEventListener('close', () => { zapSheetIdx = null; });
+document.getElementById('zap-sheet-close').addEventListener('click', closeZapSheet);
+zapSheet.addEventListener('click', (e) => {
+  if (e.target === zapSheet) { closeZapSheet(); return; } // 一覧の外側（背景）を押した
+  const item = e.target.closest('.zap-item');
+  if (!item) return;
+  const panel = panels[zapSheetIdx];
+  closeZapSheet();
+  panel.pickPlaylistVideo(item.dataset.videoId);
+});
 
 // ===== ドラッグ並び替え =====
 
@@ -1247,6 +1272,15 @@ function formatHMS(totalSecs) {
   const m = Math.floor((t % 3600) / 60);
   const s = t % 60;
   return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+// ISO日時 → "3か月前" のような相対表記
+function formatTimeAgo(iso) {
+  const secs = (Date.now() - Date.parse(iso)) / 1000;
+  if (!(secs >= 0)) return '';
+  const units = [['年', 31536000], ['か月', 2592000], ['週間', 604800], ['日', 86400], ['時間', 3600], ['分', 60]];
+  const unit  = units.find(([, len]) => secs >= len);
+  return unit ? `${Math.floor(secs / unit[1])}${unit[0]}前` : 'たった今';
 }
 
 function parseHMS(str) {
@@ -2207,21 +2241,34 @@ async function cbFetchPlaylistVideos(playlistId) {
   if (!videoIds.length) return [];
 
   const vUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-  vUrl.searchParams.set('part', 'snippet');
+  vUrl.searchParams.set('part', 'snippet,contentDetails,statistics'); // partを増やしても消費は1ユニットのまま
   vUrl.searchParams.set('id', videoIds.join(','));
   vUrl.searchParams.set('key', apiKey);
   const vData        = await cbFetchJsonWithRetry(vUrl);
   // サムネイルは既に取得済みのsnippetに含まれているため追加のAPI呼び出しは発生しない。
   // 実際の画像読み込み（＝ネットワーク負荷）はサムネイル付き一覧を開いたときだけ発生する
-  const snippetById = new Map((vData?.items ?? []).map(v => [v.id, v.snippet]));
+  const itemById = new Map((vData?.items ?? []).map(v => [v.id, v]));
 
   // videos.list側の順序はplaylistItemsと一致しない場合があるため、再生順はvideoIds側を正とする
   return videoIds.map(id => {
-    const snippet = snippetById.get(id);
+    const item    = itemById.get(id);
+    const snippet = item?.snippet;
+    const isLive  = snippet?.liveBroadcastContent === 'live';
+    const secs    = isoDurationToSeconds(item?.contentDetails?.duration);
+    const views   = item?.statistics?.viewCount;
     return {
       videoId:      id,
       title:        snippet?.title ?? id,
-      thumbnailUrl: snippet?.thumbnails?.default?.url ?? snippet?.thumbnails?.medium?.url ?? '',
+      thumbnailUrl: snippet?.thumbnails?.medium?.url ?? snippet?.thumbnails?.default?.url ?? '',
+      isLive,
+      badge: isLive ? 'ライブ'
+           : snippet?.liveBroadcastContent === 'upcoming' ? '配信予定'
+           : secs ? formatHMS(secs).replace(/^0(0:0?)?/, '') : '',
+      channel: snippet?.channelTitle ?? '',
+      meta: [
+        Number(views) > 0 && `${Number(views).toLocaleString('ja', { notation: 'compact' })}回視聴`,
+        formatTimeAgo(snippet?.publishedAt),
+      ].filter(Boolean).join(' · '),
     };
   });
 }

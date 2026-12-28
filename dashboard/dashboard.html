@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="../icons/icon-96.png">
   <link rel="manifest" href="pwa.webmanifest">
   <title>MultiStream Sync</title>
-  <link rel="stylesheet" href="dashboard.css?v=66">
+  <link rel="stylesheet" href="dashboard.css?v=67">
 </head>
 <body>
 
@@ -192,6 +192,18 @@
   <!-- チャンネルブラウザ バックドロップ（モバイルのみ表示） -->
   <div class="cb-backdrop" id="cb-backdrop"></div>
 
-  <script type="module" src="dashboard.js?v=76"></script>
+  <!-- 再生リストのサムネイル付き一覧（🖼ボタンで開く） -->
+  <dialog class="zap-sheet" id="zap-sheet" aria-labelledby="zap-sheet-title">
+    <div class="zap-sheet-header">
+      <div class="zap-sheet-heading">
+        <h2 class="zap-sheet-title" id="zap-sheet-title"></h2>
+        <p class="zap-sheet-sub" id="zap-sheet-sub"></p>
+      </div>
+      <button class="zap-sheet-close" id="zap-sheet-close" title="一覧を閉じる">✕</button>
+    </div>
+    <ul class="zap-sheet-list" id="zap-sheet-list"></ul>
+  </dialog>
+
+  <script type="module" src="dashboard.js?v=77"></script>
 </body>
 </html>
