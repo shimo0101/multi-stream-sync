@@ -315,9 +315,10 @@ multi-stream-sync/
 ## PCとスマホの共有（Firebase）
 
 - ⚙共通設定の「Googleでログイン」で、同じアカウントの端末どうしが自動で共有する（変更の2秒後、1分ごと、画面の表示/非表示の切り替え時）。
-- 共有する: 登録チャンネル・再生リストのID、グループ、並び順、削除の記録、再生位置。
-- 共有しない: APIキー、Twitchのログイン情報、パネルの設定、チャット関連、名前と画像（各端末でYouTubeから取り直す）。
+- 共有する: 登録チャンネル・再生リストのID、グループ、並び順、削除の記録、再生位置、スタンプ辞書（チャンネルID・スタンプ名・画像URL・更新日時）。
+- 共有しない: APIキー、Twitchのログイン情報、パネルの設定、チャットの本文と投稿者、名前と画像（各端末でYouTubeから取り直す）。
 - `scripts/sync-merge.js`: 2台分の記録を合わせる処理（通信なし）。1件ごとに新しいほうを残す。初回は合わせるだけで消さない。
-- `scripts/cloud-sync.js`: ログインとFirestoreの読み書き。保存先は`users/{uid}/sync/favorites`と`positions`。
+- `scripts/cloud-sync.js`: ログインとFirestoreの読み書き。保存先は`users/{uid}/sync/favorites`と`positions`、スタンプ辞書は`stamps`（目次）と`stamps-{チャンネルID}`。
+- `scripts/sync-stamps.js`: スタンプ辞書を足し合わせる処理（通信なし）。目次で違いを調べ、違うチャンネルだけをやり取りする。画像URLはYouTubeとGoogleの画像サーバーのものだけ受け付ける。
 - 初めてつなぐ直前の内容は、端末内の`mss-sync-backup`に控える。
 - 外部スクリプトは`dashboard.html`のCSPで許可した場所だけ動く。

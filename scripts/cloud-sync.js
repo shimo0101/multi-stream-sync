@@ -1,8 +1,11 @@
-// PCとスマホの共有（Firebase）。Googleでログインしている間、登録と再生状況を自動で合わせる。
-// 共有するのは sync-merge.js が扱う項目だけで、APIキーやTwitchのログイン情報は送らない。
+// PCとスマホの共有（Firebase）。Googleでログインしている間、登録・再生状況・スタンプ辞書を自動で合わせる。
+// 共有するのは sync-merge.js と sync-stamps.js が扱う項目だけで、APIキーやTwitchのログイン情報は送らない。
 import {
   cleanDoc, stampLocal, stampFirst, mergeDocs, toFavorites, sameFavorites, cleanPositions, mergePositions,
 } from './sync-merge.js?v=1';
+import {
+  cleanChannel, cleanStamps, cleanIndex, mergeChannel, fingerprint, newestIds, toDictionary,
+} from './sync-stamps.js?v=1';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
 
@@ -34,10 +37,10 @@ function errorText(err) {
   return `共有できませんでした（${code || err?.message || err}）`;
 }
 
-// favKey / posKey: 登録と再生位置の保存先
-// onStatus({ user, busy, error, at }): 表示の更新 / onFavorites(): 登録を書き換えたとき
+// favKey / posKey / stampKey: 登録・再生位置・スタンプ辞書の保存先
+// onStatus({ user, busy, error, at }): 表示の更新 / onFavorites() / onStamps(): 登録・スタンプ辞書を書き換えたとき
 // isEditing(): 入力中なら true（登録の書き換えを後回しにする）
-export function createCloudSync({ favKey, posKey, posMax, onStatus, onFavorites, isEditing }) {
+export function createCloudSync({ favKey, posKey, posMax, stampKey, stampMax, onStatus, onFavorites, onStamps, isEditing }) {
   let sdk = null, auth = null, db = null, user = null;
   let running = false, again = false, timer = null, at = null;
 
@@ -104,6 +107,48 @@ export function createCloudSync({ favKey, posKey, posMax, onStatus, onFavorites,
     if (changed) onFavorites();
   }
 
+  // スタンプ辞書。目次（stamps）を毎回読み、違いのあるチャンネル（stamps-チャンネルID）だけをやり取りする
+  async function exchangeStamps() {
+    if (!user) return;
+    const { doc, runTransaction } = await load();
+    const uid   = user.uid;
+    const ref   = (name) => doc(db, 'users', uid, 'sync', name);
+    const local = cleanStamps(readJson(stampKey));
+
+    const merged = await runTransaction(db, async (tx) => {
+      const saved = (await tx.get(ref('stamps'))).data();
+      if ((saved?.format ?? 0) > FORMAT) throw new Error('ダッシュボードを再読み込みしてください');
+      const cloud  = cleanIndex(saved && JSON.parse(saved.json));
+      const ids    = newestIds(local, cloud, stampMax);
+      const theirs = Object.fromEntries(await Promise.all(ids
+        .filter(id => cloud[id] && cloud[id].h !== fingerprint(local[id]))
+        .map(async id => {
+          const data = (await tx.get(ref(`stamps-${id}`))).data();
+          return [id, data ? cleanChannel(JSON.parse(data.json)) : null];
+        })));
+
+      const out = {}, index = {};
+      for (const id of ids) {
+        const channel = mergeChannel(local[id], theirs[id]);
+        if (!channel) continue;
+        out[id]   = channel;
+        index[id] = { at: channel.at, h: fingerprint(channel) };
+        if (index[id].h !== cloud[id]?.h) tx.set(ref(`stamps-${id}`), { format: FORMAT, json: JSON.stringify(channel) });
+      }
+      for (const id of Object.keys(cloud)) if (!index[id]) tx.delete(ref(`stamps-${id}`));
+      const json = JSON.stringify(index);
+      if (json !== (saved?.json ?? '{}')) tx.set(ref('stamps'), { format: FORMAT, json });
+      return out;
+    });
+
+    if (user?.uid !== uid) return;
+    const raw  = readJson(stampKey) ?? {};
+    const next = JSON.stringify(toDictionary(raw, merged, stampMax));
+    if (next === JSON.stringify(raw)) return;
+    localStorage.setItem(stampKey, next);
+    onStamps();
+  }
+
   async function sync() {
     clearTimeout(timer); timer = null;
     if (!user) return;
@@ -113,7 +158,8 @@ export function createCloudSync({ favKey, posKey, posMax, onStatus, onFavorites,
     let error = null;
     try {
       // ダッシュボードを2つのタブで開いていても、同時には動かさない
-      if (navigator.locks) await navigator.locks.request('mss-sync', exchange); else await exchange();
+      const run = async () => { await exchange(); await exchangeStamps(); };
+      if (navigator.locks) await navigator.locks.request('mss-sync', run); else await run();
       at = Date.now();
     } catch (err) {
       console.warn('[sync]', err);

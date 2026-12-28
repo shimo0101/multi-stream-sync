@@ -4,11 +4,11 @@ import { CommentOverlay }             from '../scripts/comment-overlay.js?v=47';
 import { YouTubeChatClient }          from '../scripts/youtube-chat.js?v=1';
 import { TwitchChatClient }           from '../scripts/twitch-chat.js?v=2';
 import { loadSettings, saveSettings } from '../scripts/storage.js?v=2';
-import { createCloudSync }            from '../scripts/cloud-sync.js?v=1';
+import { createCloudSync }            from '../scripts/cloud-sync.js?v=2';
 import {
   loadStampDictionary, registerStamps, applyKnownStamps,
-  exportStampDictionary, importStampDictionaryFile,
-} from '../scripts/stamp-dictionary.js?v=1';
+  exportStampDictionary, importStampDictionaryFile, STAMP_DICT_KEY, STAMP_DICT_MAX_CHANNELS,
+} from '../scripts/stamp-dictionary.js?v=2';
 import { extractYouTubeIdFromFilename, parseLiveChatJsonl } from '../scripts/live-chat-parser.js?v=1';
 import {
   canRememberChatFolder, restoreChatFolder, pickChatFolder,
@@ -519,6 +519,7 @@ class PanelController {
       const allStamps = items.flatMap(it => it.stamps ?? []);
       registerStamps(channelId, allStamps);
       cbRenderStampDictList();
+      cloudSync?.schedule();
     }
   }
 
@@ -3301,7 +3302,10 @@ cloudSync = createCloudSync({
   favKey: CB_STORAGE_KEY,
   posKey: PLAYBACK_POS_KEY,
   posMax: PLAYBACK_POS_MAX,
+  stampKey: STAMP_DICT_KEY,
+  stampMax: STAMP_DICT_MAX_CHANNELS,
   onFavorites: cbReload,
+  onStamps: cbRenderStampDictList,
   isEditing: () => !!document.activeElement?.closest?.('#channel-browser input, #channel-browser select'),
   onStatus({ user, busy, error, at }) {
     document.getElementById('btn-sync-login').hidden  = !!user;
@@ -3311,7 +3315,7 @@ cloudSync = createCloudSync({
     const time = at && new Date(at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
     document.getElementById('sync-status').textContent =
       error ? `⚠ ${error}`
-      : !user ? 'ログインすると、登録と再生状況を自動で共有します'
+      : !user ? 'ログインすると、登録・再生状況・スタンプ辞書を自動で共有します'
       : `${user.email} ・ ${busy ? '共有中…' : time ? `${time} に共有しました` : '準備中…'}`;
     if (busy) return;
     if (error && error !== syncError) setStatus(`共有: ${error}`, 'error');
@@ -3405,6 +3409,7 @@ document.getElementById('stamp-dict-file').addEventListener('change', async (e) 
   try {
     const { channelCount, entryCount, skippedCount } = await importStampDictionaryFile(file);
     cbRenderStampDictList();
+    cloudSync?.schedule();
     const skipMsg = skippedCount ? `、${skippedCount}チャンネルはローカルの方が新しいためスキップ` : '';
     setStatus(`スタンプ辞書を読み込みました（${channelCount}チャンネル・${entryCount}件${skipMsg}）`, 'ok');
   } catch (err) {

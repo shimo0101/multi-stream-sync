@@ -3,8 +3,8 @@
  * localStorage に { [channelId]: { entries: { ":shortcut:": 画像URL }, at: 更新日時 } } の形で保存する。
  */
 
-const STAMP_DICT_KEY        = 'mss-stamp-dictionary';
-const STAMP_DICT_MAX_CHANNELS = 50; // 辞書に保持するチャンネル数の上限（超えたら古い順に削除）
+export const STAMP_DICT_KEY = 'mss-stamp-dictionary';
+export const STAMP_DICT_MAX_CHANNELS = 50; // 辞書に保持するチャンネル数の上限（超えたら古い順に削除）
 
 export function loadStampDictionary() {
   try { return JSON.parse(localStorage.getItem(STAMP_DICT_KEY) || '{}'); } catch { return {}; }
