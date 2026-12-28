@@ -9,10 +9,11 @@
   <meta name="apple-mobile-web-app-title" content="MultiStream">
   <link rel="apple-touch-icon" href="../icons/icon-96.png">
   <link rel="manifest" href="pwa.webmanifest">
-  <!-- APIキーなどを盗む不正なスクリプトが紛れ込んでも動かないよう、このサイト自身のファイルだけを実行する -->
-  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">
+  <!-- APIキーなどを盗む不正なスクリプトが紛れ込んでも動かないよう、このサイト自身のファイルと、
+       共有機能に使うGoogleのログイン部品だけを実行する -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://www.gstatic.com/firebasejs/ https://apis.google.com/js/ https://apis.google.com/_/scs/; object-src 'none'; base-uri 'none'">
   <title>MultiStream Sync</title>
-  <link rel="stylesheet" href="dashboard.css?v=68">
+  <link rel="stylesheet" href="dashboard.css?v=69">
 </head>
 <body>
 
@@ -82,6 +83,16 @@
                   title="チャットファイル（.live_chat.json）を置いているフォルダを指定する。動画を読み込んだとき、その動画のファイルがあれば自動で読み込む">📁 フォルダを指定</button>
           <input type="file" id="chat-folder-files" webkitdirectory hidden>
           <span id="chat-folder-status" class="config-label"></span>
+        </div>
+      </div>
+      <div class="settings-item">
+        <label class="config-label">PCとスマホの共有</label>
+        <div class="settings-item-row settings-item-row--sync">
+          <button id="btn-sync-login" class="btn btn--secondary"
+                  title="登録チャンネル・再生リスト・グループ・再生状況を、同じアカウントでログインした端末どうしで共有する。APIキーやTwitchのログイン情報は共有しない">🔑 Googleでログイン</button>
+          <button id="btn-sync-now" class="btn btn--secondary" hidden>🔄 今すぐ共有</button>
+          <button id="btn-sync-logout" class="btn btn--secondary" title="この端末の登録と再生状況は残る" hidden>ログアウト</button>
+          <span id="sync-status" class="config-label">ログインすると、登録と再生状況を自動で共有します</span>
         </div>
       </div>
       <div class="settings-item">
@@ -206,6 +217,6 @@
     <ul class="zap-sheet-list" id="zap-sheet-list"></ul>
   </dialog>
 
-  <script type="module" src="dashboard.js?v=80"></script>
+  <script type="module" src="dashboard.js?v=81"></script>
 </body>
 </html>

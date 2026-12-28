@@ -4,6 +4,7 @@ import { CommentOverlay }             from '../scripts/comment-overlay.js?v=47';
 import { YouTubeChatClient }          from '../scripts/youtube-chat.js?v=1';
 import { TwitchChatClient }           from '../scripts/twitch-chat.js?v=2';
 import { loadSettings, saveSettings } from '../scripts/storage.js?v=2';
+import { createCloudSync }            from '../scripts/cloud-sync.js?v=1';
 import {
   loadStampDictionary, registerStamps, applyKnownStamps,
   exportStampDictionary, importStampDictionaryFile,
@@ -1726,6 +1727,7 @@ document.getElementById('btn-settings').addEventListener('click', () => {
   const btn = document.getElementById('btn-settings');
   el.hidden = !el.hidden;
   btn.classList.toggle('is-open', !el.hidden);
+  if (!el.hidden) cloudSync?.prepare();
 });
 
 // 共通設定の変更を保存
@@ -1842,6 +1844,7 @@ init().catch(console.error);
 // ===== チャンネルブラウザ =====
 
 const CB_STORAGE_KEY = 'multi-stream-sync-favorites';
+let cloudSync = null; // PCとスマホの共有（ファイル末尾で用意する）
 
 // お気に入りデータ（ライブ状態はメモリのみ、永続化しない）
 let cbFavorites    = { youtube: [], twitch: [], playlists: [] };
@@ -1902,6 +1905,7 @@ function cbSave() {
       groupsTwitch:  cbGroups.twitch,
     };
     localStorage.setItem(CB_STORAGE_KEY, JSON.stringify(data));
+    cloudSync?.schedule();
   } catch {}
 }
 
@@ -2937,12 +2941,13 @@ document.getElementById('cb-tw-refresh').addEventListener('click', async () => {
   btn.textContent = '更新中…';
 
   let authErr = null;
-  await Promise.all(cbFavorites.twitch.map(async (ch, i) => {
+  await Promise.all(cbFavorites.twitch.map(async ({ username }) => {
     try {
-      const url = await cbFetchTwitchThumbnail(ch.username);
-      if (url) {
-        cbFavorites.twitch[i].thumbnailUrl = url;
-        cbFavorites.twitch[i].updatedAt    = Date.now();
+      const url = await cbFetchTwitchThumbnail(username);
+      const ch  = cbFavorites.twitch.find(c => c.username === username); // 待つ間に一覧が変わることがある
+      if (url && ch) {
+        ch.thumbnailUrl = url;
+        ch.updatedAt    = Date.now();
       }
     } catch (err) {
       authErr = authErr ?? err;
@@ -3222,6 +3227,12 @@ cbLoad();
 // 古い一覧を持ったまま次に保存すると、別のタブで登録したチャンネルを消してしまうため
 window.addEventListener('storage', (e) => {
   if (e.key !== CB_STORAGE_KEY) return;
+  cbReload();
+  cloudSync?.schedule();
+});
+
+// 保存されている登録を読み直して表示する
+function cbReload() {
   const ytLive = new Map(cbFavorites.youtube.map(ch => [ch.channelId, ch]));
   const twLive = new Map(cbFavorites.twitch.map(ch => [ch.username, ch]));
   cbLoad();
@@ -3234,11 +3245,84 @@ window.addEventListener('storage', (e) => {
     const { isLive = false, liveTitle = null } = twLive.get(ch.username) ?? {};
     Object.assign(ch, { isLive, liveTitle });
   }
+  for (const platform of ['youtube', 'twitch']) {
+    const active = cbActiveGroup[platform];
+    if (active && active !== 'none' && !cbGroups[platform].some(g => g.id === active)) cbActiveGroup[platform] = null;
+    cbRenderGroupManage(platform);
+  }
   cbRenderYtList();
   cbRenderTwList();
   cbRenderPlaylistList();
-});
+  cbFillNames();
+}
 cbRenderStampDictList();
+
+// 共有で届いた登録はIDだけなので、名前と画像をYouTubeから取り直す
+const cbNameTried = new Set(); // 削除済みなどで取れないIDを何度も問い合わせない
+async function cbFillNames() {
+  if (!settings.ytApiKey) return;
+  let filled = false;
+  for (const [list, idKey, api] of [['youtube', 'channelId', 'channels'], ['playlists', 'playlistId', 'playlists']]) {
+    const ids = cbFavorites[list].filter(x => x.name === x[idKey] && !cbNameTried.has(x[idKey])).map(x => x[idKey]);
+    ids.forEach(id => cbNameTried.add(id));
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const url = new URL(`https://www.googleapis.com/youtube/v3/${api}`);
+      url.searchParams.set('part', 'snippet');
+      url.searchParams.set('id', chunk.join(','));
+      url.searchParams.set('maxResults', '50');
+      url.searchParams.set('key', settings.ytApiKey);
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        for (const item of (await res.json()).items ?? []) {
+          const target = cbFavorites[list].find(x => x[idKey] === item.id);
+          if (!target) continue;
+          target.name         = item.snippet.title;
+          target.thumbnailUrl = item.snippet.thumbnails?.default?.url ?? null;
+          target.updatedAt    = Date.now();
+          filled = true;
+        }
+      } catch {
+        chunk.forEach(id => cbNameTried.delete(id)); // 通信の失敗なら次の機会にやり直す
+      }
+    }
+  }
+  if (!filled) return;
+  cbSave();
+  cbRenderYtList();
+  cbRenderPlaylistList();
+}
+
+// ===== PCとスマホの共有 =====
+
+let syncError = null;
+cloudSync = createCloudSync({
+  favKey: CB_STORAGE_KEY,
+  posKey: PLAYBACK_POS_KEY,
+  posMax: PLAYBACK_POS_MAX,
+  onFavorites: cbReload,
+  isEditing: () => !!document.activeElement?.closest?.('#channel-browser input, #channel-browser select'),
+  onStatus({ user, busy, error, at }) {
+    document.getElementById('btn-sync-login').hidden  = !!user;
+    document.getElementById('btn-sync-now').hidden    = !user;
+    document.getElementById('btn-sync-logout').hidden = !user;
+    document.getElementById('btn-sync-now').disabled  = busy;
+    const time = at && new Date(at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('sync-status').textContent =
+      error ? `⚠ ${error}`
+      : !user ? 'ログインすると、登録と再生状況を自動で共有します'
+      : `${user.email} ・ ${busy ? '共有中…' : time ? `${time} に共有しました` : '準備中…'}`;
+    if (busy) return;
+    if (error && error !== syncError) setStatus(`共有: ${error}`, 'error');
+    syncError = error;
+  },
+});
+
+document.getElementById('btn-sync-login').addEventListener('click', () => cloudSync.login());
+document.getElementById('btn-sync-now').addEventListener('click', () => cloudSync.sync());
+document.getElementById('btn-sync-logout').addEventListener('click', () => cloudSync.logout());
+cbFillNames();
 
 // ===== チャンネル共有（PC → Android） =====
 
