@@ -125,6 +125,7 @@ multi-stream-sync/
 | Twitch チャンネル再生 | ✅ | twitch-relay 経由で Embed JS API |
 | Twitch VOD 再生 | ✅ | twitch-relay 経由（`/videos/xxx` URL 対応） |
 | URL 自動判別 | ✅ | youtu.be / youtube.com / twitch.tv → プラットフォーム自動切替 |
+| プレイリストのザッピング | ✅ | 登録済みYouTubeプレイリストを前へ/次へ・一覧で切り替え、そのまま自動再生。ツールバー折りたたみ中と全画面でも前へ/次へを表示。キー操作は 1〜4（次へ）/ Shift+1〜4（前へ）で、数字は画面上のパネル位置 |
 
 ### 4-3. 時刻同期
 

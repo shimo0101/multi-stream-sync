@@ -111,12 +111,12 @@ function createPanelHTML(idx) {
                   title="チャットファイルを作るために、この動画のURLを渡す（Android: 共有画面でSealを選ぶ / PC: URLをコピーしてget-live-chatを実行）">📥 チャット作成</button>
         </div>
         <div class="config-row zap-bar" id="zap-bar-${idx}" hidden>
-          <button id="btn-zap-prev-${idx}" class="btn btn--secondary" title="前の動画へ">◀ 前へ</button>
+          <button id="btn-zap-prev-${idx}" class="btn btn--secondary" title="前の動画へ（Shift + 画面の位置の数字キー 1〜4）">◀ 前へ</button>
           <span id="zap-pos-${idx}" class="zap-pos"></span>
-          <button id="btn-zap-next-${idx}" class="btn btn--secondary" title="次の動画へ">次へ ▶</button>
-          <button id="btn-zap-pick-${idx}" class="btn btn--secondary" title="一覧から選ぶ">📋 一覧</button>
-          <button id="btn-zap-refresh-${idx}" class="btn btn--secondary" title="プレイリストを再取得">🔄</button>
-          <button id="btn-zap-exit-${idx}" class="btn btn--secondary" title="リスト読み込みモードを終了">✕</button>
+          <button id="btn-zap-next-${idx}" class="btn btn--secondary" title="次の動画へ（画面の位置の数字キー 1〜4）">次へ ▶</button>
+          <button id="btn-zap-pick-${idx}" class="btn btn--secondary zap-extra" title="一覧から選ぶ">📋 一覧</button>
+          <button id="btn-zap-refresh-${idx}" class="btn btn--secondary zap-extra" title="プレイリストを再取得">🔄</button>
+          <button id="btn-zap-exit-${idx}" class="btn btn--secondary zap-extra" title="リスト読み込みモードを終了">✕</button>
         </div>
         <div class="config-row zap-pick-row" id="zap-pick-row-${idx}" hidden>
           <select id="zap-pick-select-${idx}" class="zap-pick-select"></select>
@@ -175,6 +175,8 @@ class PanelController {
     this.liveChatChannelId = null; // ライブチャット表示中の動画の投稿チャンネルID（スタンプ辞書の照合に使用）
     this.playlistId     = null; // リスト読み込みモード中のプレイリストID（YouTubeのみ対応）
     this.playlistVideos = [];   // [{videoId, title}]（再生順）。ザッピングの前へ/次へで参照する
+    this.playOnReady    = false; // 読み込みが終わり次第、再生を始めるか（ザッピングでの切り替え時のみtrue）
+    this.loadSeq        = 0;     // 読み込みの通し番号。素早く切り替えたとき、古い読み込みを捨てるために使う
     this.screenMode     = 'normal'; // 'normal' | 'shrink' | 'hidden'（画面を縮小/非表示にして音声のみ再生する機能）
     this.overlay       = new CommentOverlay(document.getElementById(`canvas-${idx}`));
 
@@ -262,6 +264,7 @@ class PanelController {
           onReady: () => {
             setStatus(`P${this.idx + 1} YouTube 準備完了`, 'ok');
             document.getElementById(`btn-chat-${this.idx}`).disabled = false;
+            this.startIfRequested();
           },
           relayUrl: settings.ytRelayUrl || '',
         });
@@ -273,6 +276,7 @@ class PanelController {
           onReady: () => {
             setStatus(`P${this.idx + 1} Twitch 準備完了`, 'ok');
             if (this.loadedId) document.getElementById(`btn-chat-${this.idx}`).disabled = false;
+            this.startIfRequested();
           },
           parent:   settings.twParent   || 'localhost',
           relayUrl: settings.twRelayUrl || '',
@@ -280,6 +284,16 @@ class PanelController {
       }
       return this._twPlayer;
     }
+  }
+
+  // ザッピングで切り替えた動画を、押し直さなくても再生する。
+  // プレイヤーは切り替えのたびに作り直されるため、スライダーで変えた音量もここで引き継ぐ
+  startIfRequested() {
+    if (!this.playOnReady) return;
+    this.playOnReady = false;
+    const vol = Number(document.getElementById(`vol-range-${this.idx}`).value);
+    if (!isIOS && vol !== 100) this.setVolume(vol);
+    this.player?.play();
   }
 
   getOrCreateChat() {
@@ -319,7 +333,9 @@ class PanelController {
     }
   }
 
-  async load(rawUrl, { autoChat = true } = {}) {
+  async load(rawUrl, { autoChat = true, autoPlay = false } = {}) {
+    const seq = ++this.loadSeq;
+    this.playOnReady = false;
     const detected = detectPlatform(rawUrl);
     if (detected && detected !== this.platform) {
       this.setPlatform(detected);
@@ -334,14 +350,17 @@ class PanelController {
       this._ytChat?.isRunning() && this._ytChat.stop();
       document.getElementById(`btn-chat-${this.idx}`).disabled = true;
       this.loadedId  = videoId;
-      this.resumeKey = `youtube:${videoId}`;
+      const resumeKey = `youtube:${videoId}`;
       this.resetComments();
       document.getElementById(`btn-comments-${this.idx}`).disabled = false;
       this.resetChatReplay();
       this.liveChatChannelId = null; // 動画が変わったので古いチャンネルIDは無効化（ライブチャット開始時に再解決する）
       // 設定から復元したリスト読み込みモード（ページ再読み込み直後など）は、動画一覧をまだ持っていないので遅延取得する
       if (this.playlistId && !this.playlistVideos.length) this.hydratePlaylistZapBar();
-      const savedPos = await cbResolveResumePosition('youtube', videoId, getPlaybackPosition(this.resumeKey));
+      const savedPos = await cbResolveResumePosition('youtube', videoId, getPlaybackPosition(resumeKey));
+      if (seq !== this.loadSeq) return; // 待っている間に別の動画へ切り替えられた
+      this.resumeKey = resumeKey; // 待っている間は前の動画が再生中なので、その位置を新しい動画のものとして保存しないよう直前に切り替える
+      this.playOnReady = autoPlay;
       player.load(videoId, { muted: this.isMuted, startSeconds: savedPos || 0 });
       setStatus(savedPos
         ? `P${this.idx + 1} YouTube: "${videoId}" を読み込み中…（前回の続き ${formatHMS(savedPos)}〜）`
@@ -360,8 +379,11 @@ class PanelController {
       document.getElementById(`btn-chat-${this.idx}`).disabled = true;
       this.loadedId  = parsed.type === 'channel' ? parsed.id : null;
       // レジューム対象はVOD（録画）のみ。ライブチャンネルには resumeKey を設定しない
-      this.resumeKey = parsed.type === 'video' ? `twitch:${parsed.id}` : null;
-      const savedPos = await cbResolveResumePosition('twitch', parsed.id, getPlaybackPosition(this.resumeKey));
+      const resumeKey = parsed.type === 'video' ? `twitch:${parsed.id}` : null;
+      const savedPos = await cbResolveResumePosition('twitch', parsed.id, getPlaybackPosition(resumeKey));
+      if (seq !== this.loadSeq) return; // 待っている間に別の動画へ切り替えられた
+      this.resumeKey = resumeKey; // 待っている間は前の動画が再生中なので、その位置を新しい動画のものとして保存しないよう直前に切り替える
+      this.playOnReady = autoPlay;
       player.load(parsed.id, parsed.type, {
         muted: this.isMuted, startSeconds: savedPos || 0, blockLinks: !!settings.twBlockLinks,
       });
@@ -561,7 +583,7 @@ class PanelController {
 
   jumpToPlaylistVideo(videoId) {
     document.getElementById(`url-${this.idx}`).value = videoId;
-    this.load(videoId);
+    this.load(videoId, { autoPlay: true });
     saveSettings({ [`p${this.idx}Url`]: videoId });
     this.updateZapPosLabel();
     this.renderZapPickList();
@@ -1611,6 +1633,13 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.key === 'f' || e.key === 'F') setFullscreen(!document.body.classList.contains('is-fullscreen'));
   if (e.key === 'Escape') setFullscreen(false);
+
+  // 1〜4: その位置のパネルを次の動画へ / Shift+1〜4: 前の動画へ（リスト読み込みモード中のみ）
+  const digit = /^Digit([1-4])$/.exec(e.code);
+  if (digit && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    const byVisual = [...panels.keys()].sort((a, b) => (visualOrder[a] ?? a) - (visualOrder[b] ?? b));
+    panels[byVisual[digit[1] - 1]]?.zapPlaylist(e.shiftKey ? -1 : 1);
+  }
 });
 
 // ⛶ ブラウザ全画面（アドレスバー非表示）

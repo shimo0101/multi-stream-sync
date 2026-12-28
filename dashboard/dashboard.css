@@ -390,6 +390,10 @@ body {
 .zap-bar[hidden] { display: none; }
 .zap-pick-row[hidden] { display: none; }
 
+/* 折りたたみ中も、前へ/次へだけは押せるように残す */
+.panel-config.is-collapsed .zap-bar:not([hidden]) { display: flex; }
+.panel-config.is-collapsed .zap-extra { display: none; }
+
 .zap-pick-select {
   flex: 1;
   min-width: 0;
@@ -486,6 +490,14 @@ body.is-fullscreen .topbar         { display: none; }
 body.is-fullscreen .global-settings { display: none !important; }
 body.is-fullscreen .panel-config   { display: none; }
 body.is-fullscreen .statusbar      { display: none; }
+/* 全画面でも、ザッピング中のパネルは前へ/次へだけの細い帯を動画の上（外側）に残す。
+   動画に重ねるのはYouTubeの規約上できない。右上の終了ボタンと重ならないよう左寄せのままにする */
+body.is-fullscreen .panel:not(.is-screen-hidden) .panel-config:has(> .zap-bar:not([hidden])) {
+  display: flex;
+  padding: 2px 8px;
+}
+body.is-fullscreen .panel-config > :not(.zap-bar) { display: none; }
+body.is-fullscreen .zap-extra { display: none; }
 
 .btn--exit-fullscreen {
   display: none;
