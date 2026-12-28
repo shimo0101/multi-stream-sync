@@ -496,7 +496,7 @@ body {
 .zap-item-badge {
   position: absolute;
   right: 4px;
-  bottom: 4px;
+  bottom: 7px;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.8);
@@ -505,6 +505,22 @@ body {
   font-weight: 600;
 }
 .zap-item-badge.is-live { background: #cc0000; }
+/* 再生状況（YouTubeと同じく、サムネイル下端の赤いバー） */
+.zap-item-progress { position: absolute; inset: auto 0 0 0; height: 4px; background: rgba(255, 255, 255, 0.35); }
+.zap-item-progress > span { display: block; height: 100%; background: #ff0033; }
+.zap-item-watched {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.zap-item.is-watched img { opacity: 0.45; }
+.zap-item.is-watched .zap-item-title { color: #9ca3af; }
 .zap-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .zap-item-title {
   font-size: 14px;

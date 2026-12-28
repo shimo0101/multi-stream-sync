@@ -608,13 +608,19 @@ class PanelController {
     document.getElementById('zap-sheet-sub').textContent   = `P${this.idx + 1} で再生 · ${this.playlistVideos.length} 本`;
     document.getElementById('zap-sheet-list').innerHTML = this.playlistVideos.map((v, i) => {
       const current = v.videoId === this.loadedId;
+      // このダッシュボードで見た分の再生状況（長さの分からない配信中・配信予定は対象外）
+      const pos     = v.secs ? getPlaybackPosition(`youtube:${v.videoId}`) : null;
+      const watched = !!pos && isWatched(pos, v.secs);
+      const percent = watched ? 100 : pos ? Math.min(100, pos / v.secs * 100) : 0;
       return `
       <li>
-        <button class="zap-item${current ? ' is-current' : ''}" data-video-id="${escHtml(v.videoId)}"${current ? ' aria-current="true"' : ''}>
+        <button class="zap-item${current ? ' is-current' : ''}${watched ? ' is-watched' : ''}" data-video-id="${escHtml(v.videoId)}"${current ? ' aria-current="true"' : ''}>
           <span class="zap-item-no">${current ? '▶' : i + 1}</span>
           <span class="zap-item-thumb">
             ${v.thumbnailUrl ? `<img src="${escHtml(v.thumbnailUrl)}" alt="" loading="lazy">` : ''}
             ${v.badge ? `<span class="zap-item-badge${v.isLive ? ' is-live' : ''}">${escHtml(v.badge)}</span>` : ''}
+            ${watched ? '<span class="zap-item-watched">視聴済み</span>' : ''}
+            ${percent ? `<span class="zap-item-progress"><span style="width:${percent.toFixed(1)}%"></span></span>` : ''}
           </span>
           <span class="zap-item-text">
             <span class="zap-item-title">${escHtml(v.title)}</span>
@@ -1305,7 +1311,7 @@ function parseHMS(str) {
 // ===== 再生位置の引き継ぎ（レジューム再生） =====
 
 const PLAYBACK_POS_KEY = 'mss-playback-positions';
-const PLAYBACK_POS_MAX = 300; // 保存件数の上限（超えたら古い順に削除）
+const PLAYBACK_POS_MAX = 1000; // 保存件数の上限（超えたら古い順に削除）
 const PLAYBACK_POS_MIN = 15;  // これ未満の再生位置は保存しない（最初からとほぼ同じため）
 const PLAYBACK_POLL_MS = 5000;
 
@@ -1333,7 +1339,11 @@ function savePlaybackPosition(key, pos) {
   } catch {}
 }
 
-const RESUME_END_MARGIN = 5; // 動画の残りがこの秒数未満なら「見終わった」とみなしレジュームしない
+// 見終わったとみなすか。残りが長さの5%未満（最短5秒・最長30秒）なら、エンディング中とみて視聴済みにする。
+// 視聴済みの動画は続きからではなく最初から再生する
+function isWatched(pos, duration) {
+  return duration - pos < Math.min(30, Math.max(5, duration * 0.05));
+}
 
 // "PT1H2M3S" → 3723（YouTubeのISO8601動画長）
 function isoDurationToSeconds(iso) {
@@ -1374,14 +1384,14 @@ async function cbFetchTwitchVodDuration(videoId) {
   } catch { return null; }
 }
 
-// 保存済み再生位置が「動画の終盤（残りがRESUME_END_MARGIN秒未満）」なら見終わった扱いにしてレジュームさせない。
+// 保存済み再生位置が動画の終盤（isWatched）なら見終わった扱いにしてレジュームさせない。
 // 動画の長さが取得できない場合は安全側に倒してそのままレジュームする
 async function cbResolveResumePosition(platform, id, savedPos) {
   if (!savedPos) return 0;
   const duration = platform === 'youtube'
     ? await cbFetchYouTubeDuration(id)
     : await cbFetchTwitchVodDuration(id);
-  if (duration != null && duration - savedPos < RESUME_END_MARGIN) return 0;
+  if (duration != null && isWatched(savedPos, duration)) return 0;
   return savedPos;
 }
 
@@ -2297,6 +2307,7 @@ async function cbFetchVideoDetails(videoIds) {
       title:        snippet?.title ?? id,
       thumbnailUrl: snippet?.thumbnails?.medium?.url ?? snippet?.thumbnails?.default?.url ?? '',
       isLive,
+      secs,
       badge: isLive ? 'ライブ'
            : snippet?.liveBroadcastContent === 'upcoming' ? '配信予定'
            : secs ? formatHMS(secs).replace(/^0(0:0?)?/, '') : '',
