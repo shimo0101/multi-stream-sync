@@ -2499,7 +2499,7 @@ function cbRenderGroupBar(platform) {
   const active = cbActiveGroup[platform];
   const chip = (value, label) => `
     <button class="cb-group-chip${active === value ? ' is-active' : ''}"
-            data-cb-group-filter data-platform="${platform}" data-group-value="${value === null ? '' : value}">
+            data-cb-group-filter data-platform="${platform}" data-group-value="${escHtml(value ?? '')}">
       ${escHtml(label)}
     </button>`;
   bar.innerHTML =
@@ -3217,6 +3217,27 @@ try {
 
 // 起動時にお気に入りをロード
 cbLoad();
+
+// 動画ピッカーなど別のタブで登録が変わったら読み直す。
+// 古い一覧を持ったまま次に保存すると、別のタブで登録したチャンネルを消してしまうため
+window.addEventListener('storage', (e) => {
+  if (e.key !== CB_STORAGE_KEY) return;
+  const ytLive = new Map(cbFavorites.youtube.map(ch => [ch.channelId, ch]));
+  const twLive = new Map(cbFavorites.twitch.map(ch => [ch.username, ch]));
+  cbLoad();
+  // ライブ確認の結果は保存していないので、読み直す前のものを引き継ぐ
+  for (const ch of cbFavorites.youtube) {
+    const { liveVideoId = null, liveTitle = null } = ytLive.get(ch.channelId) ?? {};
+    Object.assign(ch, { liveVideoId, liveTitle });
+  }
+  for (const ch of cbFavorites.twitch) {
+    const { isLive = false, liveTitle = null } = twLive.get(ch.username) ?? {};
+    Object.assign(ch, { isLive, liveTitle });
+  }
+  cbRenderYtList();
+  cbRenderTwList();
+  cbRenderPlaylistList();
+});
 cbRenderStampDictList();
 
 // ===== チャンネル共有（PC → Android） =====
@@ -3237,6 +3258,10 @@ function cbExport() {
   return location.origin + location.pathname + '?import-ch=' + b64;
 }
 
+// 取り込みURLは誰でも作れるため、IDとして正しい形のものだけを受け付ける
+const isSafeId = (id) => typeof id === 'string' && /^[\w-]{1,80}$/.test(id);
+const importName = (name, id) => String(name || id).slice(0, 200);
+
 function cbImport(b64raw) {
   try {
     // URL-safe(-/_)・標準(+/)どちらにも対応し、パディングを正規化してから atob
@@ -3249,30 +3274,30 @@ function cbImport(b64raw) {
 
     // グループを先に取り込む（同じ id が無ければ追加。チャンネル側の groupId 参照を維持するため id はそのまま流用）
     for (const g of (data.gy || [])) {
-      if (g.i && !cbGroups.youtube.some(x => x.id === g.i)) cbGroups.youtube.push({ id: g.i, name: g.n || g.i });
+      if (isSafeId(g.i) && !cbGroups.youtube.some(x => x.id === g.i)) cbGroups.youtube.push({ id: g.i, name: importName(g.n, g.i) });
     }
     for (const g of (data.gt || [])) {
-      if (g.i && !cbGroups.twitch.some(x => x.id === g.i)) cbGroups.twitch.push({ id: g.i, name: g.n || g.i });
+      if (isSafeId(g.i) && !cbGroups.twitch.some(x => x.id === g.i)) cbGroups.twitch.push({ id: g.i, name: importName(g.n, g.i) });
     }
 
     let added = 0;
     for (const ch of (data.yt || [])) {
-      if (ch.i && !cbFavorites.youtube.some(c => c.channelId === ch.i)) {
+      if (isSafeId(ch.i) && !cbFavorites.youtube.some(c => c.channelId === ch.i)) {
         const groupId = ch.g && cbGroups.youtube.some(g => g.id === ch.g) ? ch.g : null;
-        cbFavorites.youtube.push({ channelId: ch.i, name: ch.n || ch.i, thumbnailUrl: null, groupId, liveVideoId: null, liveTitle: null });
+        cbFavorites.youtube.push({ channelId: ch.i, name: importName(ch.n, ch.i), thumbnailUrl: null, groupId, liveVideoId: null, liveTitle: null });
         added++;
       }
     }
     for (const ch of (data.tw || [])) {
-      if (ch.u && !cbFavorites.twitch.some(c => c.username === ch.u)) {
+      if (isSafeId(ch.u) && !cbFavorites.twitch.some(c => c.username === ch.u)) {
         const groupId = ch.g && cbGroups.twitch.some(g => g.id === ch.g) ? ch.g : null;
         cbFavorites.twitch.push({ username: ch.u, groupId });
         added++;
       }
     }
     for (const pl of (data.pl || [])) {
-      if (pl.i && !cbFavorites.playlists.some(p => p.playlistId === pl.i)) {
-        cbFavorites.playlists.push({ playlistId: pl.i, name: pl.n || pl.i, thumbnailUrl: null });
+      if (isSafeId(pl.i) && !cbFavorites.playlists.some(p => p.playlistId === pl.i)) {
+        cbFavorites.playlists.push({ playlistId: pl.i, name: importName(pl.n, pl.i), thumbnailUrl: null });
         added++;
       }
     }

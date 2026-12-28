@@ -1571,7 +1571,10 @@
 
     function saveFavorites() {
       try {
+        // 登録済みプレイリストなど、このページで扱わない項目を消さないよう、保存済みの内容に上書きする
+        const stored = JSON.parse(localStorage.getItem(FAV_KEY) || '{}');
         localStorage.setItem(FAV_KEY, JSON.stringify({
+          ...stored,
           youtube: ytFavorites, twitch: twFavorites,
           groupsYoutube: ytGroups, groupsTwitch: twGroups,
         }));

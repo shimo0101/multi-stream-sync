@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-title" content="MultiStream">
   <link rel="apple-touch-icon" href="../icons/icon-96.png">
   <link rel="manifest" href="pwa.webmanifest">
+  <!-- APIキーなどを盗む不正なスクリプトが紛れ込んでも動かないよう、このサイト自身のファイルだけを実行する -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">
   <title>MultiStream Sync</title>
   <link rel="stylesheet" href="dashboard.css?v=68">
 </head>
@@ -204,6 +206,6 @@
     <ul class="zap-sheet-list" id="zap-sheet-list"></ul>
   </dialog>
 
-  <script type="module" src="dashboard.js?v=79"></script>
+  <script type="module" src="dashboard.js?v=80"></script>
 </body>
 </html>
